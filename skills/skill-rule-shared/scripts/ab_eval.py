@@ -42,6 +42,16 @@ How each arm is built:
                  skills of the same name, which is why the copies are
                  renamed. Write old/new queries as the bare task, not as
                  "/<name> ..." invocations.
+  --config-local FILE
+                 for --mode skill: put FILE in the staged copy of the skill
+                 as its config.local.yaml, so that a skill that reads a data
+                 path from its config works on the eval's fixture. The live
+                 config never changes; another session can load the live
+                 skill while the suite runs. With --old/--new, each staged
+                 version gets FILE. In a with/without comparison, the with
+                 arm runs a staged copy, <name>-with, made as --old/--new
+                 makes one, with the personal copy set "off"; write its
+                 queries as the bare task.
 
 Every run records the Claude Code version and the model the session resolved
 to (both from the `init` event) and the plugins loaded, so results from
@@ -70,6 +80,8 @@ Usage:
       --old <eval-dir>/<name>.old.md --new ~/.claude/rules/<name>.md
   python3 ab_eval.py --evals <eval-dir>/evals.json --out <eval-dir>/run --mode skill \
       --old <eval-dir>/SKILL.old.md --new ~/.claude/skills/<name>/SKILL.md
+  python3 ab_eval.py --evals <eval-dir>/evals.json --out <eval-dir>/run --mode skill \
+      --config-local <eval-dir>/config.local.yaml
 
 <eval-dir> is a temporary directory outside the artifact's directory and the
 repository. Delete it when the pass ends; evaluating.md says why.
@@ -155,13 +167,16 @@ def detect_loaded(events, skill: str) -> bool:
     return False
 
 
-def stage_skill_version(run_dir: Path, name: str, version_file: Path) -> None:
+def stage_skill_version(run_dir: Path, name: str, version_file: Path,
+                        config_local: Path | None = None) -> None:
     """Copy one version of a skill into the run's scratch project.
 
     The copy is a whole-directory copy of the version file's parent when that
     parent is a skill directory (so references/ and scripts/ travel with it),
     or a single SKILL.md otherwise. The frontmatter `name` is rewritten to the
-    staged directory name so the listing and the directory agree.
+    staged directory name so the listing and the directory agree. A
+    config_local file replaces the copy's config.local.yaml, so the eval's
+    config never touches the live skill's config.
     """
     target = run_dir / ".claude" / "skills" / name
     src_dir = version_file.parent
@@ -176,6 +191,18 @@ def stage_skill_version(run_dir: Path, name: str, version_file: Path) -> None:
     text = re.sub(r"^name:\s*.*$", f"name: {name}", text, count=1,
                   flags=re.M)
     skill_md.write_text(text)
+    if config_local:
+        shutil.copy2(config_local, target / "config.local.yaml")
+
+
+def find_skill_dir(skill: str) -> Path | None:
+    """Return the skill's directory as a session finds it, unresolved."""
+    for root in (Path.home() / ".claude" / "skills",
+                 Path.cwd() / ".claude" / "skills"):
+        skill_dir = root / skill
+        if skill_dir.is_dir():
+            return skill_dir
+    return None
 
 
 def skill_read_rules(skill: str) -> list[str]:
@@ -192,15 +219,13 @@ def skill_read_rules(skill: str) -> list[str]:
     resolved path does not match (seen 2026-11-02 on take-ticket), so a
     linked skill gets a rule for each path. Any other skill gets one rule.
     """
-    for root in (Path.home() / ".claude" / "skills",
-                 Path.cwd() / ".claude" / "skills"):
-        skill_dir = root / skill
-        if skill_dir.is_dir():
-            # Rule syntax: "//" marks an absolute path, followed by the
-            # path without its leading slash — Read(//Users/x/...).
-            paths = dict.fromkeys((str(skill_dir), str(skill_dir.resolve())))
-            return [f"Read(//{path.lstrip('/')}/**)" for path in paths]
-    return []
+    skill_dir = find_skill_dir(skill)
+    if skill_dir is None:
+        return []
+    # Rule syntax: "//" marks an absolute path, followed by the path without
+    # its leading slash — Read(//Users/x/...).
+    paths = dict.fromkeys((str(skill_dir), str(skill_dir.resolve())))
+    return [f"Read(//{path.lstrip('/')}/**)" for path in paths]
 
 
 def build_command(job: dict) -> list[str]:
@@ -237,6 +262,11 @@ def build_command(job: dict) -> list[str]:
             overrides = json.dumps({"skillOverrides": {skill: "off"}})
             cmd += ["--settings", overrides,
                     "--disallowed-tools", f"Skill({skill})"]
+        elif job["config_local"]:
+            # The with arm runs the staged <skill>-with copy, which holds the
+            # eval's config; the personal copy is off, as for --old/--new.
+            overrides = json.dumps({"skillOverrides": {skill: "off"}})
+            cmd += ["--settings", overrides]
     else:
         cmd.append("--safe-mode")
         if arm == "with":
@@ -297,7 +327,13 @@ def run_once(job: dict) -> dict:
         if job["versions"]:
             loaded_name = f"{job['skill']}-{job['arm']}"
             stage_skill_version(run_dir, loaded_name,
-                                job["versions"][job["arm"]])
+                                job["versions"][job["arm"]],
+                                job["config_local"])
+        elif job["arm"] == "with" and job["config_local"]:
+            loaded_name = f"{job['skill']}-with"
+            stage_skill_version(run_dir, loaded_name,
+                                job["skill_dir"] / "SKILL.md",
+                                job["config_local"])
         elif job["arm"] == "with":
             loaded_name = job["skill"]
 
@@ -360,6 +396,10 @@ def main() -> int:
                              "old-vs-new comparison")
     parser.add_argument("--new", type=Path, default=None,
                         help="New version for an old-vs-new comparison")
+    parser.add_argument("--config-local", type=Path, default=None,
+                        help="--mode skill: file to put in the staged copy "
+                             "of the skill as its config.local.yaml; the "
+                             "live config never changes")
     parser.add_argument("--runs", type=int, default=DEFAULT_RUNS)
     parser.add_argument("--model", default=None)
     parser.add_argument("--effort", default=None,
@@ -405,6 +445,25 @@ def main() -> int:
               "evals file", file=sys.stderr)
         return 1
 
+    skill_dir = None
+    if args.config_local:
+        args.config_local = args.config_local.expanduser().resolve()
+        if args.mode != "skill":
+            print("--config-local works only with --mode skill",
+                  file=sys.stderr)
+            return 1
+        if not args.config_local.is_file():
+            print(f"--config-local file not found: {args.config_local}",
+                  file=sys.stderr)
+            return 1
+        if not versions:
+            skill_dir = find_skill_dir(skill)
+            if skill_dir is None or not (skill_dir / "SKILL.md").exists():
+                print(f"--config-local: no skill directory found for "
+                      f"{skill} under ~/.claude/skills or ./.claude/skills",
+                      file=sys.stderr)
+                return 1
+
     allowed_tools = list(args.allowed_tools or [])
     if args.mode == "skill":
         allowed_tools += skill_read_rules(skill)
@@ -424,6 +483,8 @@ def main() -> int:
                     "skill": skill,
                     "rule_file": args.rule_file,
                     "versions": versions,
+                    "config_local": args.config_local,
+                    "skill_dir": skill_dir,
                     "model": args.model,
                     "effort": args.effort,
                     "allowed_tools": allowed_tools,
@@ -446,6 +507,7 @@ def main() -> int:
         "model_requested": args.model or "default",
         "effort_requested": args.effort or "default",
         "allowed_tools": allowed_tools,
+        "config_local": str(args.config_local) if args.config_local else None,
         "model": models_seen[0] if len(models_seen) == 1 else models_seen,
         "claude_code_version": (versions_seen[0] if len(versions_seen) == 1
                                 else versions_seen),

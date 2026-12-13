@@ -11,7 +11,7 @@ place:
 | `sources.md` | The provenance ledger for the sources that both authoring skills use. Every skill keeps its own `sources.md` in its directory, never linked from its SKILL.md. | Both skills read it at their research step. |
 | `evaluating.md` | How to measure an artifact: eval sets, the trigger eval (skills only), the A/B eval (skills and rules), the confounds to record, how to read results. | Both skills at their measure step. |
 | `scripts/trigger_eval.py` | Measures how often a skill loads across should-trigger and near-miss prompts. | The skills author. |
-| `scripts/ab_eval.py` | Runs task prompts with and without an artifact (`--mode skill`, `--mode rule`, `--old/--new`). | Both skills. |
+| `scripts/ab_eval.py` | Runs task prompts with and without an artifact (`--mode skill`, `--mode rule`, `--old/--new`, `--config-local`). | Both skills. |
 | `skill-vs-rule.md` | The decision framework: skill or rule, decided on loading behavior. A request may need it before either skill is chosen, so it belongs to neither. | Both skills at their confirm-the-mechanism step; either skill answers a pure choice question from it. |
 | `guidance-style.md` | Prose style and deprecated patterns that apply to both artifact kinds. | Both skills at their draft step. Each skill keeps the format rules for its own kind in its own `references/`. |
 | `retired/skill-rule-creator.SKILL.md` | The last `SKILL.md` of the single skill, as it stood when it was split. Kept so the working tree records what the two bodies were cut from. | Read only; not a skill (not at `<name>/SKILL.md`). |

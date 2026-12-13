@@ -165,13 +165,23 @@ How the arms are built matters for what the result means:
 - `--old` / `--new` compares two versions of the same artifact in the same
   arms; use it when the question is "did the edit help", not "does the
   artifact help".
+- `--config-local <file>` (skills only) puts `<file>` in a staged copy of
+  the skill as its `config.local.yaml`. Use it when the skill reads a data
+  path from its config: point the path at a fixture that the eval copies
+  into the run directory, such as `./cooking`. In a with/without
+  comparison, the with arm then runs that copy, named `<name>-with`, as
+  `--old` / `--new` does; write its queries as the bare task.
 
 Each run gets its own throwaway directory, so work that stays in the working
 directory is contained. Work that writes to an absolute path is not: an
 artifact that saves into a real vault, repository, or config directory will
 write there for every run in both arms. Check what the artifact writes before
 you launch a suite, and point it at a scratch copy if it writes outside the
-working directory. Two mechanics of the script help: a directory listed
+working directory. For a skill whose config names that path, pass
+`--config-local`. Do not edit the live `config.local.yaml` for a suite:
+another session can load the skill while the suite runs and read the test
+value (seen 2026-12-13, when a session loaded the groceries skill during a
+config swap). Two mechanics of the script help: a directory listed
 in an eval's `files` is copied
 recursively into the run dir under its own name (so a query about "this
 project" must name that directory, for example `./logsift`, or the model
