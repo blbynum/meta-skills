@@ -582,6 +582,53 @@ claims about its own models only.
   change between releases. When a script's output looks wrong, suspect a
   flag or field rename before suspecting the model.
 
+### trigger_eval.py — the skill listing, the run budget, and the usage count (2026-12-26)
+- Sources: the Claude Code skills documentation, section "Skill
+  descriptions are cut short" (entry above); the transcript files and
+  `~/.claude.json` of one machine; A/B runs of the old and the new script.
+  Claude Code 2.1.346.
+- Last verified: 2026-12-26 (measured)
+- The listing is on record. The event stream of `claude -p
+  --output-format stream-json` does not carry the skill listing. The
+  transcript file of the session does: a line with an attachment of type
+  `skill_listing`, with the fields `content` (one line for each skill, "-
+  name" or "- name: description"), `names`, `skillCount`, and `isInitial`.
+  The script reads it by the `session_id` of the `init` event. The file is
+  not documented.
+- `--settings '{"skillListingBudgetFraction": F}'` sets the budget for one
+  session. At 0.01 the listing held 38 of 102 descriptions (29,991
+  characters); at 0.03 it held 102 of 102 (82,716 characters).
+- Old script against new script, same four queries, skill `hair`, Claude
+  Haiku 5.5, 2 runs each. Name-only listing: the old script printed a
+  trigger rate of 0.00 on should-trigger queries with no warning and exit
+  code 0; the new script stopped at the preflight with exit code 2, and
+  with `--allow-name-only` printed 0.00 with the warning that 8 of 8 runs
+  measured the name. Full listing: 1.00. Budget of $0.004: the old script
+  counted 7 of 8 runs as failed, printed "3/4 queries pass", and printed an
+  empty model, an empty version, and a cost of $0.00; the new script kept
+  all 8 runs and printed the model, the version, and the cost.
+- Cause of the empty summary in the old script: the loop over queries
+  reused the name `outcomes`, so the totals covered the runs of the last
+  query only.
+- The run budget changes the trigger rate. Claude Haiku 5.5, two
+  should-trigger queries, alternating rounds: $0.004, 8 of 24 runs
+  triggered against 23 of 24 at $0.50; then $0.016, 7 of 18; $0.04, 7 of
+  18; $0.10, 17 of 18; $0.50, 17 of 18. No run at $0.016 or $0.04 reached
+  its budget. Claude Sonnet 5.5: 12 of 12 at $0.50 and 12 of 12 at $3.00.
+  Fable 5.2 was not tested for this; its earlier suite at $0.50 triggered
+  in 20 of 20 runs. The cause is not known, and one web search found no
+  vendor statement. The script warns below $0.10.
+- `--no-session-persistence` does not stop the usage count: one triggered
+  run with the flag raised `skillUsage.<name>.usageCount` by 1, the same
+  as a run without it. The flag also removes the transcript that the
+  listing check reads, so the script does not use it.
+- The usage count moves with test runs. The count of `data-science` went
+  from 0 to 38 through one authoring pass, and after that the skill kept
+  its description at a fraction of 0.01. The tests of this script raised
+  the count of `hair` from 45 to 181.
+- Cost of one turn at session start with the full listing (102
+  descriptions): Haiku 5.5 approximately $0.008, Sonnet 5.5 $0.25.
+
 ### skill-creator plugin eval harness — vendor runner and why the in-house scripts exist
 - Sources: https://code.claude.com/docs/en/skills (section "Run evals with
   skill-creator") ; https://claude.com/blog/improving-skill-creator-test-measure-and-refine-agent-skills

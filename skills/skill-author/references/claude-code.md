@@ -85,7 +85,14 @@ directory use:
 
 - `scripts/trigger_eval.py` measures how often the skill loads across
   should-trigger prompts and near-misses. Run it for every description
-  change.
+  change. It first checks, in one short session, that the description of
+  the skill is in the skill listing, and stops when the listing holds the
+  name only. Claude Code removes descriptions when the listing is over
+  its budget (`skillListingBudgetFraction`, default 1% of the context
+  window), the least-used skills first, so a new skill is the usual case.
+  Run the suite with `--listing-budget-fraction` at the value that lists
+  it, and tell the user when their own setting lists the skill by name
+  only: the measured rate then holds only after they raise that setting.
 - `scripts/ab_eval.py --mode skill` runs task prompts with and without the
   skill, or `--old` and `--new` for two versions, three runs per arm, and
   saves outputs, transcripts, cost, the Claude Code version, and the

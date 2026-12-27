@@ -119,6 +119,45 @@ skill loaded. Read three numbers: the pass count, the trigger rate on
 should-trigger queries, and the trigger rate on near-misses. A rate near 0.5
 is a coin flip, not a pass — the description is ambiguous for that query.
 
+Then read the line "Description of '<skill>' in the listing" and every
+`WARNING` line. They say what the rates measured:
+
+- **The listing.** Claude Code gives the skill listing a character budget.
+  Past the budget it keeps every name and removes descriptions, the
+  least-used skills first. A new skill has no usage, so its description is
+  among the first to go. A run with no description in the listing measures
+  the name of the skill. The script reads the listing that each session
+  received from the session's transcript, so this is a record, not a
+  model's account. Before the suite it runs one one-turn preflight session
+  and stops with exit code 2 when the description is absent.
+- **`--listing-budget-fraction 0.03`** sets `skillListingBudgetFraction`
+  for the sessions of the suite only. Raise it until the preflight reports
+  `full`. The rates then hold for a session whose settings give that
+  budget: say so in the pass record, and tell the user when their own
+  settings list the skill by name only. `--allow-name-only` measures the
+  skill as it is listed today.
+- **The budget is not only a stop.** A small `--budget` lowered the trigger
+  rate in tests of this script: on Claude Haiku 5.5, 7 of 18 runs
+  triggered at $0.016 and at $0.04, and 17 of 18 at $0.10 and at $0.50, for
+  the same queries in alternating rounds. Sonnet 5.5 showed no difference
+  between $0.50 and $3.00. Keep the default or go higher. The cause is not
+  documented.
+- **A run that reached the budget or the timeout** counts when the model
+  acted before it, as the model's first decision. A later trigger in that
+  run is not seen. With a large listing, the first turn of an expensive
+  model can cost more than the default budget, and every non-trigger run
+  then reaches it: raise `--budget` when the warning names many such runs.
+- **The suite changes what it measures.** Each triggered run adds to the
+  usage count that ranks descriptions. A suite can move the skill under
+  test into the listing of later sessions, also of the user's own. The
+  script prints the count before and after. No documented way to reset the
+  count exists. When the listing changed inside one suite, do not pool
+  its runs into one rate.
+
+A query can carry files: add `"files": ["fixtures/sales.csv"]` to its entry.
+The script copies each path into the scratch directory of the run, so the
+query names the file by a relative path.
+
 An unscoped rule loads every session, so there is no trigger to measure. A
 rules file with `paths:` frontmatter does have a loading condition. The
 trigger script cannot see it (it detects Skill calls and SKILL.md reads), so
@@ -283,6 +322,16 @@ runs from different days:
 - **Skill roster.** The skills `claude -p` loads on the CLI can differ from
   the desktop app's, so a trigger eval may not see a competitor that only
   exists there. Name the roster the eval ran against.
+- **Skill listing.** A skill in the roster can be in the listing by name
+  only. Record what the trigger script reports for the description of the
+  skill under test (`full`, `cut`, or `none`), the listing budget fraction
+  the suite used, and the user's own setting. A competitor that is listed
+  by name only competes less than it will when its description returns.
+- **Run budget.** Record `--budget`. A value below $0.10 lowered trigger
+  rates on Claude Haiku 5.5; see "The trigger eval".
+- **Usage counts.** The suite's own Skill calls raise the usage count of
+  the skill under test, and `ab_eval.py` runs do the same. Record the
+  count before and after, as the trigger script prints it.
 
 ## Reading the results
 
